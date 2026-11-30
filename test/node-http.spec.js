@@ -45,4 +45,21 @@ describe('Synchronous HTTP client (unxhr)', function () {
       await worker.terminate()
     }
   })
+  for (const method of ['get', 'post']) {
+    it(`should send the request headers using the ${method} method`, async () => {
+      const { worker, port } = await startServer('echo-headers-server.js')
+      try {
+        const headers = { 'Kroki-Diagram-Options-theme': 'dark', Referer: 'asciidoctor/kroki.js' }
+        const uri = `http://localhost:${port}`
+        const response = method === 'get'
+          ? httpClient.get(uri, headers, 'utf8')
+          : httpClient.post(uri, 'diagram', headers, 'utf8')
+        const receivedHeaders = JSON.parse(response)
+        expect(receivedHeaders['kroki-diagram-options-theme']).to.equal('dark')
+        expect(receivedHeaders.referer).to.equal('asciidoctor/kroki.js')
+      } finally {
+        await worker.terminate()
+      }
+    })
+  }
 })
