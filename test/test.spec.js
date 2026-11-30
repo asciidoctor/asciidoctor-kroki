@@ -37,6 +37,8 @@ describe('Registration', () => {
     expect(registry['$registered_for_block_macro?']('structurizr')).to.be.an('object')
     expect(registry['$registered_for_block_macro?']('diagramsnet')).to.be.an('object')
     expect(registry['$registered_for_block_macro?']('wireviz')).to.be.an('object')
+    expect(registry['$registered_for_block_macro?']('goat')).to.be.an('object')
+    expect(registry['$registered_for_block_macro?']('lini')).to.be.an('object')
   })
 })
 
