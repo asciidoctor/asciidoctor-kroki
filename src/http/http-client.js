@@ -5,8 +5,15 @@ const httpRequest = (XMLHttpRequest, uri, method, headers, encoding = 'utf8', bo
     const xhr = new XMLHttpRequest()
     xhr.open(method, uri, false)
     if (headers) {
-      for (const [name, value] in Object.entries(headers)) {
-        xhr.setRequestHeader(name, value)
+      // unxhr (Node.js) can send headers that browsers forbid, such as Referer.
+      const canSetForbiddenHeaders = typeof xhr.setDisableHeaderCheck === 'function'
+      if (canSetForbiddenHeaders) {
+        xhr.setDisableHeaderCheck(true)
+      }
+      for (const [name, value] of Object.entries(headers)) {
+        if (canSetForbiddenHeaders || name.toLowerCase() !== 'referer') {
+          xhr.setRequestHeader(name, value)
+        }
       }
     }
     if (encoding === 'binary') {
