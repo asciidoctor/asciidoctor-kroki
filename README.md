@@ -317,7 +317,9 @@ Kroki currently supports the following diagram libraries:
 * [Ditaa](http://ditaa.sourceforge.net): `ditaa`
 * [ERD](https://github.com/BurntSushi/erd): `erd`
 * [Excalidraw](https://github.com/excalidraw/excalidraw): `excalidraw`
+* [GoAT](https://github.com/blampe/goat): `goat`
 * [GraphViz](https://www.graphviz.org/): `graphviz`
+* [Lini](https://lini.rs): `lini` _(requires Kroki 0.34.0 or later)_
 * [Mermaid](https://github.com/knsv/mermaid): `mermaid`
 * [Nomnoml](https://github.com/skanaar/nomnoml): `nomnoml`
 * [NwDiag](https://github.com/blockdiag/nwdiag): `nwdiag`
