@@ -1357,7 +1357,7 @@ ${svg}
 </div>
 </div>`)
         })
-        it('should pass diagram options as HTTP headers', () => {
+        it('should pass diagram options as query params when using kroki-fetch-diagram', () => {
           const input = `
 plantuml::test/fixtures/alice.puml[svg,opts=inline,theme=bluegray]
 `
