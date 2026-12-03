@@ -82,6 +82,8 @@ describe AsciidoctorExtensions::KrokiClient do
         while (line = client.gets) && line != "\r\n"
           headers << line.chomp.downcase
         end
+        # the body must be read before the connection is closed, otherwise the client gets a connection reset on Windows
+        client.read(headers.grep(/^content-length:/).first.to_s.split(':').last.to_i)
         client.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
         client.close
       end
