@@ -14,6 +14,12 @@ on:
     branches:
       - '0.x'
 
+  workflow_call:
+    inputs:
+      ref:
+        required: false
+        type: string
+
 jobs:
   build:
     strategy:
@@ -24,6 +30,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: ${{ matrix.ruby }}
