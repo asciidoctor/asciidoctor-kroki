@@ -3,16 +3,20 @@ name: Release
 run-name: Release v${{ inputs.version }}
 
 # Releases from the 0.x maintenance branch.
-# npm Trusted Publishing is bound to this file name (release.yml), so keep it.
-# The package is published under the `latest-0` dist-tag so that `latest`
+# The npm package and the Ruby gem share the same version and are released together.
+# npm and RubyGems Trusted Publishing are bound to this file name (release.yml), so keep it.
+# The npm package is published under the `latest-0` dist-tag so that `latest`
 # keeps pointing to the newest major version released from main.
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to release (e.g. 0.18.2)'
+        description: 'Version to release (e.g. 0.19.0)'
         required: true
+
+concurrency:
+  group: release-0.x
 
 jobs:
   prepare:
@@ -24,54 +28,66 @@ jobs:
       version: ${{ steps.set-version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 24
       - name: Set version
         id: set-version
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
         run: |
-          VERSION="${{ inputs.version }}"
-          VERSION="${VERSION#v}"
-          case "$VERSION" in
-            0.*) ;;
-            *) echo "::error::Only 0.x versions can be released from the 0.x branch"; exit 1 ;;
-          esac
+          VERSION="${VERSION_INPUT#v}"
+          # no prerelease: every version is published under the `latest-0` npm dist-tag
+          if ! echo "$VERSION" | grep -Eq '^0\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Invalid version '$VERSION', only 0.x.y versions can be released from the 0.x branch"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$VERSION" > /dev/null; then
+            echo "::error::The tag v$VERSION already exists"
+            exit 1
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-      - name: Bump version
-        run: npm version "${{ steps.set-version.outputs.version }}" --no-git-tag-version
-      - name: Commit and tag
+      - name: Bump npm and Ruby versions
+        env:
+          VERSION: ${{ steps.set-version.outputs.version }}
         run: |
-          VERSION="${{ steps.set-version.outputs.version }}"
+          npm version "$VERSION" --no-git-tag-version
+          sed -i "s/VERSION = '.*'/VERSION = '$VERSION'/" ruby/lib/asciidoctor/extensions/asciidoctor_kroki/version.rb
+          # Gemfile.lock records the version of the gem, keep it in sync without resolving the dependencies again
+          sed -i "s/^    asciidoctor-kroki (.*)$/    asciidoctor-kroki ($VERSION)/" ruby/Gemfile.lock
+          grep -Fq "VERSION = '$VERSION'" ruby/lib/asciidoctor/extensions/asciidoctor_kroki/version.rb
+          grep -Fq "    asciidoctor-kroki ($VERSION)" ruby/Gemfile.lock
+      - name: Roll the changelog
+        env:
+          VERSION: ${{ steps.set-version.outputs.version }}
+        run: node tasks/changelog.js release "$VERSION"
+      - name: Commit and tag
+        env:
+          VERSION: ${{ steps.set-version.outputs.version }}
+        run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add package.json package-lock.json
+          git add package.json package-lock.json ruby/lib/asciidoctor/extensions/asciidoctor_kroki/version.rb ruby/Gemfile.lock CHANGELOG.md
           git commit -m "chore: release v$VERSION"
           git tag "v$VERSION"
-          git push origin HEAD:0.x
-          git push origin "v$VERSION"
+          git push --atomic origin HEAD:0.x "v$VERSION"
 
-  build:
+  build-js:
     needs: prepare
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: v${{ needs.prepare.outputs.version }}
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      # libgbm-dev is required by Puppeteer 3+
-      - name: Install system dependencies
-        run: sudo apt-get install -y libgbm-dev
-      - name: Install dependencies
-        run: npm ci
-      - name: Lint and test
-        run: |
-          npm run lint
-          npm t
+    uses: ./.github/workflows/build-js.yml
+    with:
+      ref: v${{ needs.prepare.outputs.version }}
 
-  publish:
-    needs: [prepare, build]
+  build-ruby:
+    needs: prepare
+    uses: ./.github/workflows/build-ruby.yml
+    with:
+      ref: v${{ needs.prepare.outputs.version }}
+
+  publish-js:
+    needs: [prepare, build-js, build-ruby]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -98,8 +114,33 @@ jobs:
             bin/asciidoctor-kroki.dist.zip
             bin/asciidoctor-kroki.dist.tar.gz
 
+  publish-ruby:
+    needs: [prepare, build-js, build-ruby]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ needs.prepare.outputs.version }}
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+          bundler-cache: true
+          working-directory: ./ruby
+      - name: Configure RubyGems credentials
+        uses: rubygems/configure-rubygems-credentials@v2.2.0
+      - name: Build and publish gem
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          bundle exec rake build
+          gem push "pkg/asciidoctor-kroki-$VERSION.gem"
+        working-directory: ./ruby
+
   release:
-    needs: [prepare, publish]
+    needs: [prepare, publish-js, publish-ruby]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -107,23 +148,27 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: v${{ needs.prepare.outputs.version }}
-          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
       - name: Download JS artifacts
         uses: actions/download-artifact@v8
         with:
           name: js-dist
           path: dist/
+      - name: Generate release notes from the changelog
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: node tasks/changelog.js notes "$VERSION" > release-notes.md
       - name: Create GitHub release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          VERSION="${{ needs.prepare.outputs.version }}"
-          PREVIOUS_TAG=$(git describe --tags --abbrev=0 --match 'v0.*' "v$VERSION^")
           # --latest=false: the "Latest" GitHub release must stay on the newest major version
           gh release create "v$VERSION" \
             --title "v$VERSION" \
-            --generate-notes \
-            --notes-start-tag "$PREVIOUS_TAG" \
+            --notes-file release-notes.md \
             --latest=false \
             dist/asciidoctor-kroki.dist.zip \
             dist/asciidoctor-kroki.dist.tar.gz
