@@ -18,7 +18,8 @@ module KrokiServer
     end
 
     def stop
-      return unless @container
+      # @url is only set once the container is started
+      return unless @url
 
       @container.stop
       @container.remove
