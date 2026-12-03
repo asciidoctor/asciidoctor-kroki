@@ -16,7 +16,7 @@ module.exports = {
   },
   read: (path, encoding = 'utf8') => {
     if (path.startsWith('http://') || path.startsWith('https://')) {
-      return http.get(path, encoding)
+      return http.get(path, undefined, encoding)
     }
     if (path.startsWith('file://')) {
       return fs.readFileSync(url.fileURLToPath(path), encoding)
