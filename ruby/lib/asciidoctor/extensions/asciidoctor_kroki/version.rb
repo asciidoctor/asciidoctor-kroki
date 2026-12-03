@@ -2,6 +2,6 @@
 
 module Asciidoctor
   module AsciidoctorKroki
-    VERSION = '0.10.2'
+    VERSION = '0.19.0'
   end
 end

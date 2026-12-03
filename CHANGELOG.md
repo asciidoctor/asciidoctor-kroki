@@ -11,6 +11,8 @@ Until npm package 0.18.2 and Ruby gem 0.10.2, they had their own version, and th
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-03
+
 ### Added
 
 - Add support for [GoAT](https://github.com/blampe/goat) (`goat`) and [Lini](https://lini.rs) (`lini`) diagrams. Lini requires Kroki 0.34.0 or later (Ruby and JavaScript/Node.js).
