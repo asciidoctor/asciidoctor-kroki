@@ -90,6 +90,18 @@ describe AsciidoctorExtensions::HttpError do
       (expect requests.size).to eq 2
       requests.each { |headers| (expect headers.map(&:downcase)).to include 'accept: application/json' }
     end
+    it 'should not send the diagram options as request headers' do
+      requests = []
+      with_server("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: text/plain\r\n\r\nok", requests: requests) do |url|
+        client.get("#{url}/plantuml/txt/encoded?theme=bluegray", { 'theme' => 'bluegray' }, 'utf8', 'text/plain')
+      end
+      with_server("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: text/plain\r\n\r\nok", requests: requests) do |url|
+        client.post("#{url}/plantuml/txt?theme=bluegray", 'alice -> bob', { 'theme' => 'bluegray' }, 'utf8', 'text/plain')
+      end
+      (expect requests.size).to eq 2
+      requests.each { |headers| (expect headers.map(&:downcase).grep(/^kroki-diagram-options-/)).to be_empty }
+      (expect requests[1].map(&:downcase)).to include 'content-type: text/plain'
+    end
     it 'should have the http type and the status on HTTP 414' do
       with_server("HTTP/1.1 414 URI Too Long\r\nContent-Length: 0\r\n\r\n") do |url|
         expect_http_error(type: 'http', status: 414, server_message: nil) { client.get("#{url}/a", {}, 'utf8') }

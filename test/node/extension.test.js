@@ -1650,7 +1650,7 @@ ${svg}
 </div>`,
           )
         })
-        test('sends diagram options as HTTP headers when using kroki-fetch-diagram', async () => {
+        test('sends diagram options as query parameters when using kroki-fetch-diagram', async () => {
           const input = `
 plantuml::test/fixtures/alice.puml[svg,opts=inline,theme=bluegray]
 `
@@ -1661,6 +1661,43 @@ plantuml::test/fixtures/alice.puml[svg,opts=inline,theme=bluegray]
             extension_registry: registry,
             attributes: {
               'kroki-fetch-diagram': '',
+              imagesdir: '.asciidoctor/kroki',
+              'kroki-server-url': krokiServerUrl,
+            },
+          })
+          const svg = fs.readFileSync(
+            ospath.join(
+              __dirname,
+              '..',
+              'fixtures',
+              'expected',
+              'alice-bluegray.svg',
+            ),
+            'utf8',
+          )
+          assert.strictEqual(
+            html,
+            `<div class="imageblock kroki">
+<div class="content">
+${svg}
+</div>
+</div>`,
+          )
+        })
+        test('sends diagram options as query parameters with a POST request when using kroki-fetch-diagram', async () => {
+          const input = `
+plantuml::test/fixtures/alice.puml[svg,opts=inline,theme=bluegray]
+`
+          const registry = Extensions.create()
+          register(registry)
+          const html = await convert(input, {
+            safe: 'safe',
+            extension_registry: registry,
+            attributes: {
+              'kroki-fetch-diagram': '',
+              'kroki-http-method': 'post',
+              // the diagram fetched with GET by the previous test must not be reused
+              'kroki-cache': 'false',
               imagesdir: '.asciidoctor/kroki',
               'kroki-server-url': krokiServerUrl,
             },

@@ -471,9 +471,20 @@ module AsciidoctorExtensions
       @opts = opts
     end
 
+    # Builds the query string that carries the diagram options.
+    # The options are only sent as query parameters, with GET and with POST, like the JavaScript extension does.
+    # A custom request header, such as Kroki-Diagram-Options-*, would make a browser send a CORS preflight request.
+    #
+    # @param opts [Hash] the diagram options
+    # @return [String] the query string, including the leading "?", or an empty string without options
+    def self.options_query_string(opts)
+      return '' if opts.nil? || opts.empty?
+
+      "?#{opts.map { |k, v| "#{k}=#{CGI.escape(v.to_s).gsub('+', '%20')}" }.join('&')}"
+    end
+
     def get_diagram_uri(server_url)
-      query_params = opts.map { |k, v| "#{k}=#{_url_encode(v.to_s)}" }.join('&') unless opts.empty?
-      _join_uri_segments(server_url, @type, @format, encode) + (query_params ? "?#{query_params}" : '')
+      _join_uri_segments(server_url, @type, @format, encode) + KrokiDiagram.options_query_string(opts)
     end
 
     def encode
@@ -580,10 +591,6 @@ module AsciidoctorExtensions
       end
     end
 
-    def _url_encode(text)
-      CGI.escape(text).gsub('+', '%20')
-    end
-
     def _join_uri_segments(base, *uris)
       segments = []
       # remove trailing slashes
@@ -647,7 +654,6 @@ module AsciidoctorExtensions
     def get_image(kroki_diagram, encoding)
       type = kroki_diagram.type
       format = kroki_diagram.format
-      text = kroki_diagram.text
       opts = kroki_diagram.opts
       expected_content_type = MIME_TYPES[format]
       if @method == 'adaptive' || @method == 'get'
@@ -662,17 +668,31 @@ module AsciidoctorExtensions
                                               source_location: @source_location
             get(uri, "#{@server_url}/#{type}/#{format}", opts, encoding, expected_content_type)
           else
-            @http_client.post("#{@server_url}/#{type}/#{format}", text, opts, encoding, expected_content_type)
+            post(kroki_diagram, encoding, expected_content_type)
           end
         else
           get(uri, "#{@server_url}/#{type}/#{format}", opts, encoding, expected_content_type)
         end
       else
-        @http_client.post("#{@server_url}/#{type}/#{format}", text, opts, encoding, expected_content_type)
+        post(kroki_diagram, encoding, expected_content_type)
       end
     end
 
     private
+
+    # Sends the diagram source as a plain text body and the diagram options as query parameters.
+    def post(kroki_diagram, encoding, expected_content_type)
+      opts = kroki_diagram.opts
+      query_string = KrokiDiagram.options_query_string(opts)
+      uri = "#{@server_url}/#{kroki_diagram.type}/#{kroki_diagram.format}#{query_string}"
+      if !query_string.empty? && uri.length > @max_uri_length
+        # The diagram source is in the body, so only the diagram options can make the URI that long.
+        @logger.warn message_with_context "The request URI length (#{uri.length}) exceeds kroki-max-uri-length (#{@max_uri_length}) because of the diagram options. " \
+                                          'The server may reject the request with a 414 (URI Too Long).',
+                                          source_location: @source_location
+      end
+      @http_client.post(uri, kroki_diagram.text, opts, encoding, expected_content_type)
+    end
 
     # The request URI contains the encoded diagram, which can be several kilobytes long,
     # so it's replaced by display_uri in the error message.
@@ -708,19 +728,15 @@ module AsciidoctorExtensions
       # Errors raised by Net::HTTP when the connection can't be opened or a read doesn't complete in time.
       TIMEOUT_ERRORS = [::Net::OpenTimeout, ::Net::ReadTimeout].freeze
 
-      def get(uri, opts, _encoding, expected_content_type = nil)
-        headers = opts.transform_keys { |key| "Kroki-Diagram-Options-#{key}" }
-                      .merge({ 'referer' => REFERER, 'accept' => ACCEPT })
+      # The diagram options (_opts) are part of the URI, they are not sent as request headers.
+      def get(uri, _opts, _encoding, expected_content_type = nil)
+        headers = { 'referer' => REFERER, 'accept' => ACCEPT }
         send_request('GET', uri, ::Net::HTTP::Get.new(URI(uri), headers), expected_content_type)
       end
 
-      def post(uri, data, opts, _encoding, expected_content_type = nil)
-        headers = opts.transform_keys { |key| "Kroki-Diagram-Options-#{key}" }
-                      .merge({
-                               'Content-Type' => 'text/plain',
-                               'referer' => REFERER,
-                               'accept' => ACCEPT
-                             })
+      # The diagram options (_opts) are part of the URI, they are not sent as request headers.
+      def post(uri, data, _opts, _encoding, expected_content_type = nil)
+        headers = { 'Content-Type' => 'text/plain', 'referer' => REFERER, 'accept' => ACCEPT }
         request = ::Net::HTTP::Post.new(URI(uri), headers)
         request.body = data
         send_request('POST', uri, request, expected_content_type)

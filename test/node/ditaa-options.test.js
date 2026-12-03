@@ -60,18 +60,12 @@ describe('Ditaa separation compatibility', () => {
       assert.ok(image)
       assert.strictEqual(get.callCount, 1)
       const [uri, headers] = get.firstCall.args
+      // the options are only sent as query parameters
       assert.deepStrictEqual(
-        Object.fromEntries(
-          Object.entries(headers).filter(([key]) =>
-            key.startsWith('Kroki-Diagram-Options-'),
-          ),
+        Object.keys(headers).filter((key) =>
+          key.toLowerCase().startsWith('kroki-diagram-options-'),
         ),
-        Object.fromEntries(
-          Object.entries(expected).map(([key, value]) => [
-            `Kroki-Diagram-Options-${key}`,
-            value,
-          ]),
-        ),
+        [],
       )
       assert.deepStrictEqual(
         Object.fromEntries(new URL(uri).searchParams),

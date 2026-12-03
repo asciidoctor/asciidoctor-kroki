@@ -113,6 +113,47 @@ describe AsciidoctorExtensions::KrokiClient do
     result = kroki_client.get_image(kroki_diagram, 'utf8')
     expect(result).to eq('GET diagram-uri')
   end
+  context 'with diagram options' do
+    let(:kroki_http_client) do
+      Class.new do
+        class << self
+          def post(uri, data, _, _, _)
+            "POST #{uri} - #{data}"
+          end
+        end
+      end
+    end
+    let(:kroki_diagram) { AsciidoctorExtensions::KrokiDiagram.new('plantuml', 'svg', 'alice -> bob', nil, { 'theme' => 'my theme/value', 'no-separation' => true }) }
+
+    it 'should send the diagram options as URL-encoded query parameters with a POST request' do
+      kroki_client = AsciidoctorExtensions::KrokiClient.new(server_url: 'http://localhost:8000', http_method: 'post', http_client: kroki_http_client)
+      result = kroki_client.get_image(kroki_diagram, 'utf8')
+      expect(result).to eq('POST http://localhost:8000/plantuml/svg?theme=my%20theme%2Fvalue&no-separation=true - alice -> bob')
+    end
+    it 'should warn when the diagram options make the request URI exceed the max URI length' do
+      logger = Asciidoctor::MemoryLogger.new
+      client_opts = { server_url: 'http://localhost:8000', http_method: 'post', http_client: kroki_http_client, max_uri_length: 20 }
+      kroki_client = AsciidoctorExtensions::KrokiClient.new(client_opts, logger)
+      # no warning without options, since the URI can't be shortened
+      kroki_client.get_image(AsciidoctorExtensions::KrokiDiagram.new('plantuml', 'svg', 'alice -> bob'), 'utf8')
+      (expect logger.messages).to be_empty
+      # the request is sent anyway
+      result = kroki_client.get_image(kroki_diagram, 'utf8')
+      (expect result).to start_with 'POST http://localhost:8000/plantuml/svg?theme='
+      (expect logger.messages.size).to eq 1
+      (expect logger.messages[0][:message][:text]).to include('414').and include('diagram options')
+    end
+    it 'should apply the diagram options with a POST request', kroki_server: true do
+      http_client = AsciidoctorExtensions::KrokiHttpClient
+      post_client = AsciidoctorExtensions::KrokiClient.new(server_url: kroki_server_url, http_method: 'post', http_client: http_client)
+      get_client = AsciidoctorExtensions::KrokiClient.new(server_url: kroki_server_url, http_method: 'get', http_client: http_client)
+      themed = AsciidoctorExtensions::KrokiDiagram.new('plantuml', 'svg', 'alice -> bob', nil, { 'theme' => 'bluegray' })
+      plain = AsciidoctorExtensions::KrokiDiagram.new('plantuml', 'svg', 'alice -> bob')
+      themed_svg = post_client.text_content(themed)
+      (expect themed_svg).to eq get_client.text_content(themed)
+      (expect themed_svg).not_to eq post_client.text_content(plain)
+    end
+  end
   it 'should identify a failed GET request without the encoded diagram' do
     kroki_http_client = Class.new do
       class << self

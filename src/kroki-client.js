@@ -24,6 +24,25 @@ const MIME_TYPES = {
 const REFERER = `asciidoctor/kroki.js/${packageJson.version}`
 
 /**
+ * Builds the query string that carries the diagram options.
+ * The options are only sent as query parameters, with GET and with POST. A custom request header,
+ * such as `Kroki-Diagram-Options-*`, would make a browser send a CORS preflight request that the
+ * Kroki server has to allow.
+ *
+ * @param {Object<string, string|number>} opts - Diagram options.
+ * @returns {string} The query string, including the leading `?`, or an empty string without options.
+ */
+const optionsQueryString = (opts) => {
+  const queryParams = Object.entries(opts)
+    .map(
+      ([key, value]) =>
+        `${encodeURIComponent(key)}=${encodeURIComponent(value.toString())}`,
+    )
+    .join('&')
+  return queryParams ? `?${queryParams}` : ''
+}
+
+/**
  * Represents a Kroki diagram, holding its type, output format, source text, and rendering options.
  */
 export class KrokiDiagram {
@@ -31,7 +50,7 @@ export class KrokiDiagram {
    * @param {string} type - Diagram type (e.g. `plantuml`, `mermaid`).
    * @param {string} format - Output format (e.g. `svg`, `png`).
    * @param {string} text - Diagram source text.
-   * @param {Object<string, string|number>} opts - Diagram-specific rendering options forwarded as query parameters and headers.
+   * @param {Object<string, string|number>} opts - Diagram-specific rendering options forwarded as query parameters.
    */
   constructor(type, format, text, opts) {
     this.text = text
@@ -49,13 +68,7 @@ export class KrokiDiagram {
    * @returns {string} Fully-qualified diagram URI.
    */
   getDiagramUri(serverUrl) {
-    const queryParams = Object.entries(this.opts)
-      .map(
-        ([key, value]) =>
-          `${encodeURIComponent(key)}=${encodeURIComponent(value.toString())}`,
-      )
-      .join('&')
-    return `${serverUrl.replace(/\/+$/, '')}/${this.type}/${this.format}/${this.encode()}${queryParams ? `?${queryParams}` : ''}`
+    return `${serverUrl.replace(/\/+$/, '')}/${this.type}/${this.format}/${this.encode()}${optionsQueryString(this.opts)}`
   }
 
   /**
@@ -137,19 +150,11 @@ export class KrokiClient {
     const serverUrl = this.getServerUrl()
     const type = krokiDiagram.type
     const format = krokiDiagram.format
-    const text = krokiDiagram.text
-    const opts = krokiDiagram.opts
     const headers = {
       Referer: REFERER,
       // The output format is part of the path, so the server only uses this header to format
       // an error, which is then returned as {"error": {"code": 400, "message": "..."}}.
       Accept: 'application/json',
-      ...Object.fromEntries(
-        Object.entries(opts).map(([key, value]) => [
-          `Kroki-Diagram-Options-${key}`,
-          value,
-        ]),
-      ),
     }
     const expectedContentType = MIME_TYPES[format]
     if (this.method === 'adaptive' || this.method === 'get') {
@@ -170,13 +175,7 @@ export class KrokiClient {
             expectedContentType,
           )
         }
-        return this.httpClient.post(
-          `${serverUrl}/${type}/${format}`,
-          text,
-          headers,
-          encoding,
-          expectedContentType,
-        )
+        return this.#post(krokiDiagram, headers, encoding, expectedContentType)
       }
       return this.#get(
         uri,
@@ -186,10 +185,35 @@ export class KrokiClient {
         expectedContentType,
       )
     }
+    return this.#post(krokiDiagram, headers, encoding, expectedContentType)
+  }
+
+  /**
+   * Sends a POST request to Kroki, with the diagram source as a plain text body and the diagram
+   * options as query parameters.
+   *
+   * @param {KrokiDiagram} krokiDiagram - Diagram to render.
+   * @param {Object<string, string>} headers - Request headers.
+   * @param {BufferEncoding|null} encoding - Encoding for the response body.
+   * @param {string} [expectedContentType] - Expected content type of the response.
+   * @returns {Promise<string>} Rendered diagram content.
+   */
+  async #post(krokiDiagram, headers, encoding, expectedContentType) {
+    const { type, format, text, opts } = krokiDiagram
+    const queryString = optionsQueryString(opts)
+    const uri = `${this.getServerUrl()}/${type}/${format}${queryString}`
+    if (queryString && uri.length > this.maxUriLength) {
+      // The diagram source is in the body, so only the diagram options can make the URI that long.
+      this.doc
+        .getLogger()
+        .warn(
+          `The request URI length (${uri.length}) exceeds kroki-max-uri-length (${this.maxUriLength}) because of the diagram options. The server may reject the request with a 414 (URI Too Long).`,
+        )
+    }
     return this.httpClient.post(
-      `${serverUrl}/${type}/${format}`,
+      uri,
       text,
-      headers,
+      { ...headers, 'Content-Type': 'text/plain' },
       encoding,
       expectedContentType,
     )

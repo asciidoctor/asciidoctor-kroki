@@ -235,6 +235,33 @@ describe('Kroki HTTP client', () => {
         assert.strictEqual(headers.Accept, 'application/json')
       }
     })
+    test('does not send the diagram options as headers, which would require a CORS preflight request in a browser', async () => {
+      const requests = []
+      const krokiClient = new KrokiClient(await load(''), {
+        get: async (_uri, headers) => {
+          requests.push(headers)
+          return ''
+        },
+        post: async (_uri, _body, headers) => {
+          requests.push(headers)
+          return ''
+        },
+      })
+      const krokiDiagram = new KrokiDiagram('plantuml', 'svg', 'alice -> bob', {
+        theme: 'bluegray',
+      })
+      await krokiClient.getImage(krokiDiagram)
+      krokiClient.method = 'post'
+      await krokiClient.getImage(krokiDiagram)
+      assert.deepStrictEqual(
+        requests.map((headers) => Object.keys(headers).sort()),
+        [
+          ['Accept', 'Referer'],
+          ['Accept', 'Content-Type', 'Referer'],
+        ],
+      )
+      assert.strictEqual(requests[1]['Content-Type'], 'text/plain')
+    })
   })
 
   describe('error messages', () => {
@@ -349,6 +376,54 @@ describe('Kroki HTTP client', () => {
         image,
         'POST https://my-server/kroki/type/format - text',
       )
+    })
+    test('sends the diagram options as URL-encoded query parameters', async () => {
+      const doc = await load('')
+      doc.setAttribute('kroki-http-method', 'post')
+      const krokiClient = new KrokiClient(doc, {
+        post: (uri, body) => `POST ${uri} - ${body}`,
+      })
+      const krokiDiagram = new KrokiDiagram('plantuml', 'svg', 'alice -> bob', {
+        theme: 'my theme/value',
+        'no-separation': true,
+      })
+      const image = await krokiClient.getImage(krokiDiagram)
+      assert.strictEqual(
+        image,
+        'POST https://kroki.io/plantuml/svg?theme=my%20theme%2Fvalue&no-separation=true - alice -> bob',
+      )
+    })
+    test('emits a warning when the diagram options make the request URI exceed kroki-max-uri-length', async () => {
+      const doc = await load('')
+      doc.setAttribute('kroki-http-method', 'post')
+      doc.setAttribute('kroki-max-uri-length', '20')
+      const warnings = []
+      mock.method(doc.getLogger(), 'warn', (msg) => warnings.push(msg))
+      try {
+        const krokiClient = new KrokiClient(doc, {
+          post: (uri, body) => `POST ${uri} - ${body}`,
+        })
+        // no warning without options, since the URI can't be shortened
+        await krokiClient.getImage(
+          new KrokiDiagram('plantuml', 'svg', 'alice -> bob', {}),
+        )
+        assert.deepStrictEqual(warnings, [])
+        // the request is sent anyway
+        const image = await krokiClient.getImage(
+          new KrokiDiagram('plantuml', 'svg', 'alice -> bob', {
+            theme: 'bluegray',
+          }),
+        )
+        assert.strictEqual(
+          image,
+          'POST https://kroki.io/plantuml/svg?theme=bluegray - alice -> bob',
+        )
+        assert.strictEqual(warnings.length, 1)
+        assert.ok(warnings[0].includes('414'), warnings[0])
+        assert.ok(warnings[0].includes('diagram options'), warnings[0])
+      } finally {
+        mock.restoreAll()
+      }
     })
   })
 })
