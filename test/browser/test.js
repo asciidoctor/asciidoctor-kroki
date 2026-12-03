@@ -1,4 +1,4 @@
-/* global it, describe, mocha, chai, XMLHttpRequest, AsciidoctorKroki, mochaOpts, pako, base64js */
+/* global it, describe, mocha, chai, XMLHttpRequest, AsciidoctorKroki, mochaOpts, krokiStub, pako, base64js */
 import Asciidoctor from '../../node_modules/@asciidoctor/core/dist/browser/asciidoctor.js'
 
 const httpGet = (uri, encoding = 'utf8') => {
@@ -125,6 +125,35 @@ alice -> bob
         const html = asciidoctor.convert(input, { extension_registry: registry })
         expect(html).to.contain(`<img src="https://kroki.io/plantuml/svg/${encodeText(text)}" alt="Diagram">`)
       }).timeout(5000)
+    })
+    // the stub server is started by the test runner (run.js), it's not available when the page is opened manually
+    const describeWithKrokiStub = typeof krokiStub === 'function' ? describe : describe.skip
+    describeWithKrokiStub('When the diagram is fetched from a Kroki server on another origin', () => {
+      for (const method of ['get', 'post']) {
+        it(`should fetch a text diagram using the ${method} method without a CORS preflight request`, async () => {
+          const { url } = await krokiStub('reset')
+          const input = `
+:kroki-server-url: ${url}
+:kroki-http-method: ${method}
+
+[plantuml,alice-bob,txt,theme=dark]
+....
+alice -> bob
+....
+`
+          const registry = asciidoctor.Extensions.create()
+          AsciidoctorKroki.register(registry)
+          const html = asciidoctor.convert(input, { extension_registry: registry })
+          const { requests } = await krokiStub()
+          expect(requests.map((request) => request.method)).to.deep.equal([method.toUpperCase()])
+          const request = requests[0]
+          expect(request.url).to.contain('?theme=dark')
+          // only CORS-safelisted request headers must be set, otherwise the browser sends a preflight request
+          expect(request.headers).to.not.have.any.keys('0', 'referer', 'access-control-request-headers')
+          expect(Object.keys(request.headers).filter((name) => name.startsWith('kroki-'))).to.deep.equal([])
+          expect(html).to.contain('<pre>alice -&gt; bob (stub)</pre>')
+        })
+      }
     })
   })
 
