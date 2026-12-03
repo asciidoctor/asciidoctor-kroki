@@ -6,13 +6,13 @@ on:
       - 'ruby/**'
       - '.kroki-version'
     branches:
-      - master
+      - '0.x'
   pull_request:
     paths:
       - 'ruby/**'
       - '.kroki-version'
     branches:
-      - '*'
+      - '0.x'
 
 jobs:
   build:
@@ -23,7 +23,7 @@ jobs:
         ruby: ['2.7', '3.4']
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: ${{ matrix.ruby }}
