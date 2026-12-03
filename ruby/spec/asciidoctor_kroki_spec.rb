@@ -138,16 +138,17 @@ describe AsciidoctorExtensions::KrokiBlockProcessor do
 </div>
 </div>)
     end
-    it 'should create SVG diagram in imagesdir if kroki-fetch-diagram is set' do
+    it 'should create SVG diagram in imagesdir if kroki-fetch-diagram is set', kroki_server: true do
       input = <<~ADOC
         :imagesdir: .asciidoctor/kroki
 
         plantuml::spec/fixtures/alice.puml[svg,role=sequence]
       ADOC
-      output = Asciidoctor.convert(input, attributes: { 'kroki-fetch-diagram' => '' }, standalone: false, safe: :safe)
+      output = Asciidoctor.convert(input, attributes: { 'kroki-fetch-diagram' => '', 'kroki-server-url' => kroki_server_url }, standalone: false, safe: :safe)
+      diagram_hash = Digest::SHA256.hexdigest("#{kroki_server_url}/plantuml/svg/eNpLzMlMTlXQtVNIyk-yUshIzcnJ5wIAQ-AGVQ==")
       (expect output).to eql %(<div class="imageblock sequence kroki-format-svg kroki">
 <div class="content">
-<img src=".asciidoctor/kroki/diag-f6acdc206506b6ca7badd3fe722f252af992871426e580c8361ff4d47c2c7d9b.svg" alt="Diagram">
+<img src=".asciidoctor/kroki/diag-#{diagram_hash}.svg" alt="Diagram">
 </div>
 </div>)
     end
@@ -164,16 +165,17 @@ describe AsciidoctorExtensions::KrokiBlockProcessor do
 </div>
 </div>)
     end
-    it 'should create PNG diagram in imagesdir if kroki-fetch-diagram is set' do
+    it 'should create PNG diagram in imagesdir if kroki-fetch-diagram is set', kroki_server: true do
       input = <<~ADOC
         :imagesdir: .asciidoctor/kroki
 
         plantuml::spec/fixtures/alice.puml[png,role=sequence]
       ADOC
-      output = Asciidoctor.convert(input, attributes: { 'kroki-fetch-diagram' => '' }, standalone: false, safe: :safe)
+      output = Asciidoctor.convert(input, attributes: { 'kroki-fetch-diagram' => '', 'kroki-server-url' => kroki_server_url }, standalone: false, safe: :safe)
+      diagram_hash = Digest::SHA256.hexdigest("#{kroki_server_url}/plantuml/png/eNpLzMlMTlXQtVNIyk-yUshIzcnJ5wIAQ-AGVQ==")
       (expect output).to eql %(<div class="imageblock sequence kroki-format-png kroki">
 <div class="content">
-<img src=".asciidoctor/kroki/diag-d4f314b2d4e75cc08aa4f8c2c944f7bf78321895d8ec5f665b42476d4e67e610.png" alt="Diagram">
+<img src=".asciidoctor/kroki/diag-#{diagram_hash}.png" alt="Diagram">
 </div>
 </div>)
     end
