@@ -15,7 +15,7 @@
   "scripts": {
     "test": "npm run test:node && npm run test:browser && npm run test:antora",
     "test:node": "mocha test/**.spec.js",
-    "test:browser": "node test/browser/run.js",
+    "test:browser": "npm run dist && node test/browser/run.js",
     "test:antora": "mocha test/antora/**.spec.js",
     "lint": "standard src/**.js test/**.js tasks/**.js",
     "lint-fix": "npm run lint -- --fix",

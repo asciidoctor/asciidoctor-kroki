@@ -21,7 +21,7 @@ function InvalidConfigurationError (message) {
 InvalidConfigurationError.prototype = new Error
 
 const isBrowser = () => {
-  return typeof window === 'object' && typeof window.XMLHttpRequest === 'object'
+  return typeof window === 'object' && typeof window.XMLHttpRequest === 'function'
 }
 
 // A value of 20 (SECURE) disallows the document from attempting to read files from the file system

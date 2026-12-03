@@ -1,6 +1,7 @@
 /* eslint-env node, es6 */
 const path = require('node:path')
 const puppeteer = require('puppeteer')
+const { startKrokiStubServer } = require('./kroki-stub-server.js')
 
 // puppeteer options
 const opts = {
@@ -31,9 +32,16 @@ const log = async (msg) => {
 
 (async function () {
   try {
+    const krokiStub = await startKrokiStubServer()
     const browser = await puppeteer.launch(opts)
     const page = await browser.newPage()
     page.exposeFunction('mochaOpts', () => ({ reporter: 'spec' }))
+    page.exposeFunction('krokiStub', (action) => {
+      if (action === 'reset') {
+        krokiStub.requests.length = 0
+      }
+      return { url: krokiStub.url, requests: krokiStub.requests }
+    })
     page.on('console', async (msg) => {
       const args = await log(msg)
       if (args[0] && typeof args[0] === 'string') {
@@ -46,6 +54,7 @@ const log = async (msg) => {
     })
     await page.goto('file://' + path.join(__dirname, 'index.html'), { waitUntil: 'networkidle2' })
     browser.close()
+    krokiStub.close()
   } catch (err) {
     console.error('Unable to run tests using Puppeteer', err)
     process.exit(1)
