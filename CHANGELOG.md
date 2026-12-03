@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Expose the reason why a diagram couldn't be rendered as the `kroki-error-message` attribute of the `kroki-error` block, for a delimited block and for a block macro, so that a tool processing the converted document, such as an editor preview, can show it (Ruby and JavaScript/Node.js) ([#544](https://github.com/asciidoctor/asciidoctor-kroki/issues/544)).
+
 ### Changed
 
 - Diagram options are sent to the Kroki server as query parameters only, with GET and with POST requests. The `Kroki-Diagram-Options-*` request headers are no longer sent, since a custom header makes a browser send a CORS preflight request that the Kroki server has to allow. A POST request sends the diagram source as `text/plain` to `<server>/<type>/<format>?<options>`, and a warning is logged when the options make this URI longer than `kroki-max-uri-length` (Ruby and JavaScript/Node.js) ([#559](https://github.com/asciidoctor/asciidoctor-kroki/issues/559)).
