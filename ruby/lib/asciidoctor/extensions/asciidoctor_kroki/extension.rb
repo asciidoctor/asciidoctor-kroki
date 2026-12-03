@@ -299,9 +299,20 @@ module AsciidoctorExtensions
       @opts = opts
     end
 
+    # Builds the query string that carries the diagram options.
+    # The options are only sent as query parameters, with GET and with POST, like the JavaScript extension does.
+    # A custom request header, such as Kroki-Diagram-Options-*, would make a browser send a CORS preflight request.
+    #
+    # @param opts [Hash] the diagram options
+    # @return [String] the query string, including the leading "?", or an empty string without options
+    def self.options_query_string(opts)
+      return '' if opts.nil? || opts.empty?
+
+      "?#{opts.map { |k, v| "#{k}=#{CGI.escape(v.to_s).gsub('+', '%20')}" }.join('&')}"
+    end
+
     def get_diagram_uri(server_url)
-      query_params = opts.map { |k, v| "#{k}=#{_url_encode(v.to_s)}" }.join('&') unless opts.empty?
-      _join_uri_segments(server_url, @type, @format, encode) + (query_params ? "?#{query_params}" : '')
+      _join_uri_segments(server_url, @type, @format, encode) + KrokiDiagram.options_query_string(opts)
     end
 
     def encode
@@ -329,10 +340,6 @@ module AsciidoctorExtensions
     end
 
     private
-
-    def _url_encode(text)
-      CGI.escape(text).gsub('+', '%20')
-    end
 
     def _join_uri_segments(base, *uris)
       segments = []
@@ -381,6 +388,8 @@ module AsciidoctorExtensions
       format = kroki_diagram.format
       text = kroki_diagram.text
       opts = kroki_diagram.opts
+      # the diagram source is sent as the body, and the diagram options as query parameters
+      post_uri = "#{@server_url}/#{type}/#{format}#{KrokiDiagram.options_query_string(opts)}"
       if @method == 'adaptive' || @method == 'get'
         uri = kroki_diagram.get_diagram_uri(server_url)
         if uri.length > @max_uri_length
@@ -390,13 +399,13 @@ module AsciidoctorExtensions
             # Consider using the attribute kroki-http-method with the value 'adaptive'.
             @http_client.get(uri, opts, encoding)
           else
-            @http_client.post("#{@server_url}/#{type}/#{format}", text, opts, encoding)
+            @http_client.post(post_uri, text, opts, encoding)
           end
         else
           @http_client.get(uri, opts, encoding)
         end
       else
-        @http_client.post("#{@server_url}/#{type}/#{format}", text, opts, encoding)
+        @http_client.post(post_uri, text, opts, encoding)
       end
     end
   end
@@ -411,11 +420,10 @@ module AsciidoctorExtensions
     class << self
       REFERER = "asciidoctor/kroki.rb/#{Asciidoctor::AsciidoctorKroki::VERSION}"
 
-      def get(uri, opts, _)
+      # The diagram options (_opts) are part of the URI, they are not sent as request headers.
+      def get(uri, _opts, _)
         uri = URI(uri)
-        headers = opts.transform_keys { |key| "Kroki-Diagram-Options-#{key}" }
-                      .merge({ 'referer' => REFERER })
-        request = ::Net::HTTP::Get.new(uri, headers)
+        request = ::Net::HTTP::Get.new(uri, { 'referer' => REFERER })
         ::Net::HTTP.start(
           uri.hostname,
           uri.port,
@@ -425,12 +433,9 @@ module AsciidoctorExtensions
         end
       end
 
-      def post(uri, data, opts, _)
-        headers = opts.transform_keys { |key| "Kroki-Diagram-Options-#{key}" }
-                      .merge({
-                               'Content-Type' => 'text/plain',
-                               'referer' => REFERER
-                             })
+      # The diagram options (_opts) are part of the URI, they are not sent as request headers.
+      def post(uri, data, _opts, _)
+        headers = { 'Content-Type' => 'text/plain', 'referer' => REFERER }
         res = ::Net::HTTP.post(
           URI(uri),
           data,

@@ -4,6 +4,20 @@ const pako = require('pako')
 const MAX_URI_DEFAULT_VALUE = 4000
 const REFERER = `asciidoctor/kroki.js/${version}`
 
+/**
+ * Builds the query string that carries the diagram options.
+ * The options are only sent as query parameters, with GET and with POST. A custom request header,
+ * such as Kroki-Diagram-Options-*, would make a browser send a CORS preflight request that the
+ * Kroki server has to allow.
+ *
+ * @param {Object<string, string|number>} opts - diagram options
+ * @returns {string} the query string, including the leading "?", or an empty string without options
+ */
+const optionsQueryString = (opts) => {
+  const queryParams = Object.entries(opts).map(([key, value]) => `${key}=${encodeURIComponent(value.toString())}`).join('&')
+  return queryParams ? `?${queryParams}` : ''
+}
+
 module.exports.KrokiDiagram = class KrokiDiagram {
   constructor (type, format, text, opts) {
     this.text = text
@@ -13,8 +27,7 @@ module.exports.KrokiDiagram = class KrokiDiagram {
   }
 
   getDiagramUri (serverUrl) {
-    const queryParams = Object.entries(this.opts).map(([key, value]) => `${key}=${encodeURIComponent(value.toString())}`).join('&')
-    return `${serverUrl}/${this.type}/${this.format}/${this.encode()}${queryParams ? `?${queryParams}` : ''}`
+    return `${serverUrl}/${this.type}/${this.format}/${this.encode()}${optionsQueryString(this.opts)}`
   }
 
   encode () {
@@ -53,9 +66,10 @@ module.exports.KrokiClient = class KrokiClient {
     const text = krokiDiagram.text
     const opts = krokiDiagram.opts
     const headers = {
-      Referer: REFERER,
-      ...Object.fromEntries(Object.entries(opts).map(([key, value]) => [`Kroki-Diagram-Options-${key}`, value]))
+      Referer: REFERER
     }
+    // the diagram source is sent as the body, and the diagram options as query parameters
+    const postUri = `${serverUrl}/${type}/${format}${optionsQueryString(opts)}`
     if (this.method === 'adaptive' || this.method === 'get') {
       const uri = krokiDiagram.getDiagramUri(serverUrl)
       if (uri.length > this.maxUriLength) {
@@ -65,11 +79,11 @@ module.exports.KrokiClient = class KrokiClient {
           // Consider using the attribute kroki-http-method with the value 'adaptive'.
           return this.httpClient.get(uri, headers, encoding)
         }
-        return this.httpClient.post(`${serverUrl}/${type}/${format}`, text, headers, encoding)
+        return this.httpClient.post(postUri, text, headers, encoding)
       }
       return this.httpClient.get(uri, headers, encoding)
     }
-    return this.httpClient.post(`${serverUrl}/${type}/${format}`, text, headers, encoding)
+    return this.httpClient.post(postUri, text, headers, encoding)
   }
 
   getServerUrl () {

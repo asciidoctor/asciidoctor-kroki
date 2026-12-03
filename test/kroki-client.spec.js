@@ -142,4 +142,57 @@ describe('Kroki HTTP client', function () {
       })
     }
   })
+  describe('Diagram options', () => {
+    it('should send the diagram options as query parameters with a POST request', () => {
+      const doc = asciidoctor.load('', { attributes: { 'kroki-http-method': 'post' } })
+      const krokiClient = new KrokiClient(doc, {
+        post: (uri, body) => `POST ${uri} - ${body}`
+      })
+      const krokiDiagram = new KrokiDiagram('plantuml', 'svg', 'alice -> bob', { theme: 'my theme/value', 'no-separation': true })
+      const image = krokiClient.getImage(krokiDiagram)
+      expect(image).to.equal('POST https://kroki.io/plantuml/svg?theme=my%20theme%2Fvalue&no-separation=true - alice -> bob')
+    })
+    it('should not send the diagram options as headers, which would require a CORS preflight request in a browser', () => {
+      const requests = []
+      const doc = asciidoctor.load('')
+      const krokiClient = new KrokiClient(doc, {
+        get: (_uri, headers) => {
+          requests.push(headers)
+          return ''
+        },
+        post: (_uri, _body, headers) => {
+          requests.push(headers)
+          return ''
+        }
+      })
+      const krokiDiagram = new KrokiDiagram('plantuml', 'svg', 'alice -> bob', { theme: 'bluegray' })
+      krokiClient.getImage(krokiDiagram)
+      krokiClient.method = 'post'
+      krokiClient.getImage(krokiDiagram)
+      expect(requests.map((headers) => Object.keys(headers))).to.deep.equal([['Referer'], ['Referer']])
+    })
+    if (os.platform() !== 'win32') {
+      let optionsContainer
+      let optionsServerUrl
+      before(async function () {
+        this.timeout(60000)
+        optionsContainer = await new GenericContainer('yuzutech/kroki:0.28.0')
+          .withExposedPorts(8000)
+          .start()
+        optionsServerUrl = `http://${optionsContainer.getHost()}:${optionsContainer.getMappedPort(8000)}`
+      })
+      after(async function () {
+        this.timeout(60000)
+        await optionsContainer.stop()
+      })
+      it('should apply the diagram options with a POST request', () => {
+        const client = (method) => new KrokiClient(asciidoctor.load('', { attributes: { 'kroki-server-url': optionsServerUrl, 'kroki-http-method': method } }), httpClient)
+        const themed = new KrokiDiagram('plantuml', 'svg', 'alice -> bob', { theme: 'bluegray' })
+        const plain = new KrokiDiagram('plantuml', 'svg', 'alice -> bob', {})
+        const themedSvg = client('post').getImage(themed)
+        expect(themedSvg).to.equal(client('get').getImage(themed))
+        expect(themedSvg).to.not.equal(client('post').getImage(plain))
+      })
+    }
+  })
 })
